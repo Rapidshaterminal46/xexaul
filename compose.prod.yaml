@@ -1,0 +1,50 @@
+# Production stack: app + PostgreSQL. All settings come from a .env file (see .env.example)
+# or the shell environment. No secrets live in this file.
+#
+#   docker compose -f compose.prod.yaml --env-file .env up -d --build
+name: ausan
+services:
+  postgres:
+    image: postgres:17@sha256:1b1eb5b6a5814539681da4115da7c68dba070af277f94e0a771b05d3b2ff4b3a
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # No published port: only the app (same compose network) can reach the database.
+
+  app:
+    # Published by CI on every commit to main. scripts/deploy.ps1 pulls this tag; "build: ." still works for a local build.
+    image: ${APP_IMAGE:-ghcr.io/kyledelfin2006/ausan-poultry-system:main}
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:?set SPRING_DATASOURCE_URL in .env}
+      SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:?set SPRING_DATASOURCE_USERNAME in .env}
+      SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:?set SPRING_DATASOURCE_PASSWORD in .env}
+      APP_SECURITY_JWT_SECRET: ${APP_SECURITY_JWT_SECRET:?set APP_SECURITY_JWT_SECRET in .env}
+      # Optional: only needed on the very first start.
+      APP_BOOTSTRAP_OWNER_USERNAME: ${APP_BOOTSTRAP_OWNER_USERNAME:-}
+      APP_BOOTSTRAP_OWNER_PASSWORD: ${APP_BOOTSTRAP_OWNER_PASSWORD:-}
+      # Browser origins allowed to call the API (comma-separated); empty means same-origin only.
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-}
+      # This deployment is direct access; ignore client-supplied X-Forwarded-* headers for login throttling.
+      SERVER_FORWARD_HEADERS_STRATEGY: none
+      JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=75}
+    ports:
+      # Plain HTTP: set APP_BIND=127.0.0.1 when a TLS proxy on this host is the only way in (see docs/security.md).
+      - "${APP_BIND:-0.0.0.0}:${APP_PORT:-8080}:8080"
+    stop_grace_period: 40s
+
+volumes:
+  pgdata:

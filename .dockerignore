@@ -1,0 +1,19 @@
+target/
+.git/
+.github/
+.idea/
+.vscode/
+.claude/
+docs/
+scripts/
+*.md
+.env
+.env.*
+compose*.yaml
+Dockerfile
+.dockerignore
+HELP.md
+# The UI is built inside the image from its sources and lockfile; never send local builds or packages.
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
